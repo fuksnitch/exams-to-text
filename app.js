@@ -41,7 +41,7 @@ function button(parent, text, handler, label) {
   return el
 }
 
-function view(page) {
+function view(page, y) {
   const image = $('original')
   image.src = page.preview
   image.classList.remove('big')
@@ -54,7 +54,7 @@ function view(page) {
   $('jump').onclick = () => {
     $('viewer').close()
     const text = output.value
-    const start = page.markers[0] ?? page.start
+    const start = page.markers[0] ?? page.start ?? output.value.length
     const end = start + (page.markers.length ? unclear.length : 0)
     output.focus()
     output.setSelectionRange(start, end)
@@ -69,6 +69,18 @@ function view(page) {
   }
   $('viewer').showModal()
   image.parentElement.scrollTo(0, 0)
+  if (y) {
+    image.classList.add('big')
+    $('zoom').textContent = 'Уместить'
+    image
+      .decode()
+      .then(() => {
+        if (image.src !== page.preview) return
+        const area = image.parentElement
+        area.scrollTo(0, Math.max(0, y * image.height - area.clientHeight / 2))
+      })
+      .catch(() => {})
+  }
 }
 
 function confirmChange() {
@@ -85,8 +97,13 @@ function render(result = assemble(docs)) {
   const alerts = $('alerts')
   alerts.replaceChildren()
   $('sources').replaceChildren()
-  for (const { file, number, message } of result.warnings) {
+  for (const { file, number, message, y } of result.warnings) {
     if (!file && !blocked) continue
+    const source = result.pages.find((page) => page.file === file && page.number === number)
+    if (source && source.review && source.markers.length === 0) {
+      button(alerts, [file.name, 'стр. ' + number, message].join(' · '), () => view(source, y))
+      continue
+    }
     const p = document.createElement('p')
     p.textContent = [file?.name, number && 'стр. ' + number, message].filter(Boolean).join(' · ')
     alerts.append(p)
@@ -203,7 +220,7 @@ output.oninput = () => {
     right--
   const move = (pos) => (pos < left ? pos : pos >= right ? pos + delta : left)
   for (const page of anchors) {
-    page.start = move(page.start)
+    if (page.start != null) page.start = move(page.start)
     page.markers = page.markers.map(move).filter((pos) => next.startsWith(unclear, pos))
   }
   previousText = next

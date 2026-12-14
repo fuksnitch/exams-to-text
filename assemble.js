@@ -1,3 +1,4 @@
+import { labText, paragraphs } from './lab.js'
 export const unclear = '[неразборчиво]'
 export const titles = [
   'Лабораторные исследования',
@@ -15,7 +16,8 @@ const privateField =
   /паспорт|пас[пn]орт|выдан|код подразделения|серия\s*(?:и|№|\d)|снилс|полис|уфмс|гу мвд|овд\s|серия и номер|номер паспорта|персональные данные|документ,? удостоверяющий|адрес|место рождения|(?:место|адрес|дата) регистрации|прожива|телефон|e-?mail|passport|address|загранпаспорт|кем выдан|подпись|отчество|^\s*(?:имя|возраст|пол|sex|age|медкарта|исполнитель|заведующий|заказ|номер заказа|штрихкод)\s*[:#№]|\b\d{2}\s?\d{2}\s?№?\s?\d{6}\b|[\w.-]+@[\w.-]+/i
 const fullName =
   /(?<!\p{L})[А-ЯЁA-Z][а-яёa-z-]{1,30}\s+[А-ЯЁA-Z][а-яёa-z-]{1,30}\s+[А-ЯЁA-Z][а-яёa-z-]{1,30}(?!\p{L})/gu
-const patronym = /(?<!\p{L})(?:[а-яё-]+\s+){1,2}[а-яё-]+(?:ович|евич|ьевич|овна|евна|ьевна|инична|оглы|кызы)(?!\p{L})/giu
+const patronym =
+  /(?<!\p{L})(?:[а-яё-]+\s+){1,2}[а-яё-]+(?:ович|евич|ьевич|овна|евна|ьевна|инична|оглы|кызы)(?!\p{L})/giu
 const initials =
   /(?:[А-ЯЁA-Z][а-яёА-ЯЁa-zA-Z-]+\s+[А-ЯЁA-Z]\.?\s*[А-ЯЁA-Z]\.|[А-ЯЁA-Z]\.\s*[А-ЯЁA-Z]\.\s*[А-ЯЁA-Z][а-яёА-ЯЁa-zA-Z-]+)/gu
 const nameOnly = /^[А-ЯЁA-Z][а-яёa-z-]+(?:\s+[А-ЯЁA-Z][а-яёa-z-]+){1,2}$/
@@ -88,7 +90,8 @@ function clean(lines, ids) {
       if (specialty) result.push(specialty)
       if (fields.length) result.push(...fields)
       else if (visit) result.push(visit)
-      if (conclusion) result.push(conclusion.replace(fullName, '').replace(patronym, '').replace(initials, ''))
+      if (conclusion)
+        result.push(conclusion.replace(fullName, '').replace(patronym, '').replace(initials, ''))
       continue
     }
     text = text
@@ -148,18 +151,48 @@ export function assemble(documents, { allowMixed = false } = {}) {
     warnings = []
   for (const doc of documents) {
     let previous
+    const dated = new Map()
     for (const page of doc.pages) {
       const ref = { file: doc.file, number: page.number, preview: page.preview, source: page.source }
       const lines = clean(page.lines, ids)
       if (!lines.length) lines.push(unclear)
-      const groups = splitSections(lines, previous)
-      for (const group of groups) sections[group.type].push({ page: ref, text: group.text })
-      previous = groups.at(-1)?.type
-      ref.review = lines.some((line) => line.includes(unclear))
+      const groups = page.table ? [{ type: 0 }] : splitSections(lines, previous)
       ref.markers = []
+      ref.review = false
+      for (const group of groups) {
+        if (group.type !== 0) {
+          sections[group.type].push({ page: ref, text: group.text })
+          if (group.text.includes(unclear)) {
+            ref.review = true
+            warnings.push({ ...ref, message: 'Есть неразборчивый текст. Сверьте с оригиналом.' })
+          }
+          continue
+        }
+        const { entries, reviews } = page.table || labText(group.text.split('\n'))
+        for (const entry of entries) {
+          const key = entry.date || ref
+          if (!dated.has(key)) {
+            const paragraph = { page: ref, entries: [], sources: new Set() }
+            dated.set(key, paragraph)
+            sections[0].push(paragraph)
+          }
+          const paragraph = dated.get(key)
+          paragraph.sources.add(ref)
+          paragraph.entries.push(entry)
+        }
+        if (!entries.length || reviews.length) {
+          ref.review = true
+          if (!entries.length)
+            warnings.push({
+              ...ref,
+              message: 'Не удалось надёжно прочитать анализы. Снимите таблицу ближе, в фокусе.',
+            })
+          for (const row of reviews)
+            warnings.push({ ...ref, y: row.y, message: 'Сверить: ' + (row.name || row) })
+        }
+      }
+      previous = groups.at(-1)?.type
       pages.push(ref)
-      if (ref.review)
-        warnings.push({ ...ref, message: 'Есть неразборчивый текст. Сверьте с оригиналом.' })
       if (groups[0]?.type === 2 && !lines.some((x) => category(x) != null)) {
         warnings.push({ ...ref, message: 'Раздел не определён. Проверьте текст в заключениях врачей.' })
       }
@@ -176,9 +209,11 @@ export function assemble(documents, { allowMixed = false } = {}) {
   const blocks = sections.map((items, i) => {
     if (!items.length || (mixed && !allowMixed)) return ''
     let block = titles[i]
-    for (const { page, text } of items) {
+    for (const item of items) {
+      const { page } = item
+      const text = item.entries ? paragraphs(item.entries) : item.text
       const start = offset + block.length + 2
-      page.start ??= start
+      for (const source of item.sources || [page]) source.start ??= start
       for (const hit of text.matchAll(/\[неразборчиво\]/g)) page.markers.push(start + hit.index)
       block += '\n\n' + text
     }
