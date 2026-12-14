@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <meta name="theme-color" content="#f6f8fd" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; connect-src 'self' blob:; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'"
+    />
+    <title>Обследования в текст</title>
+    <link rel="icon" href="mark.svg" />
+    <link rel="stylesheet" href="style.css" />
+    <script type="module" src="app.js"></script>
+  </head>
+  <body>
+    <header>
+      <div>
+        <img src="mark.svg" width="42" height="42" alt="" />
+        <h1>Обследования в текст</h1>
+        <button id="privacy" aria-label="Как защищены документы">
+          <svg viewBox="0 0 24 24">
+            <path d="M12 2 3.5 5.5V11q0 7 8.5 11 8.5-4 8.5-11V5.5Z M8.5 12l2.3 2.3 4.9-5" />
+          </svg>
+          <span>Локально в браузере</span>
+        </button>
+      </div>
+    </header>
+    <main>
+      <section>
+        <div class="heading">
+          <h2>
+            <svg viewBox="0 0 24 24">
+              <path
+                d="M3 7V5a2 2 0 0 1 2-2h5l3 3h6a2 2 0 0 1 2 2v2M3 8v11q0 2 2 2h14q2 0 2-2v-8q0-2-2-2H3Z"
+              /></svg
+            >Документы
+          </h2>
+          <button id="clear" disabled>
+            <svg viewBox="0 0 24 24">
+              <path d="M3 6h18M9 6V3h6v3M5.5 6l1 13q0 2 2 2h7q2 0 2-2l1-13M10 10v7m4-7v7" /></svg
+            >Очистить
+          </button>
+        </div>
+        <input
+          type="file"
+          id="pick"
+          accept="image/jpeg,image/png,image/heic,image/heif,application/pdf,.jpg,.jpeg,.png,.heic,.heif,.pdf"
+          multiple
+          hidden
+        />
+        <div id="drop">
+          <button id="add">
+            <img src="papers.svg" width="176" height="104" alt="" />
+            <span class="primary"
+              ><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" /></svg>Добавить фото или PDF</span
+            >
+            <span class="caption">JPEG, PNG, PDF <b>·</b> Можно выбрать несколько</span>
+          </button>
+          <div id="progress" hidden>
+            <strong id="stage"></strong>
+            <progress max="1" value="0"></progress>
+            <span id="filename"></span>
+          </div>
+        </div>
+        <div id="alerts" role="status"></div>
+        <div id="sources"></div>
+      </section>
+      <section>
+        <div class="heading">
+          <h2>
+            <svg viewBox="0 0 24 24"><path d="M4 5h16M4 10h12M4 15h16M4 20h9" /></svg
+            ><label for="output">Результат</label>
+          </h2>
+          <span id="count">0 символов</span>
+        </div>
+        <div class="editor">
+          <textarea
+            id="output"
+            autocomplete="off"
+            autocapitalize="off"
+            spellcheck="false"
+            autocorrect="off"
+            placeholder="Здесь появится текст обследований. Его можно будет отредактировать."
+          ></textarea>
+          <div class="actions">
+            <button id="copy" disabled class="primary">
+              <svg viewBox="0 0 24 24">
+                <rect x="8" y="8" width="13" height="13" rx="3" />
+                <path d="M15.5 5q0-2-2-2H6Q3 3 3 6v7q0 2 2 2" /></svg
+              >Скопировать
+            </button>
+            <button id="share" class="secondary" hidden disabled>
+              <svg viewBox="0 0 24 24">
+                <path d="M8 10H6q-2 0-2 2v7q0 2 2 2h12q2 0 2-2v-7q0-2-2-2h-2M12 15V2m-5 5 5-5 5 5" /></svg
+              >Поделиться
+            </button>
+            <span id="notice" role="status"></span>
+          </div>
+        </div>
+        <p class="hint">
+          <svg viewBox="0 0 24 24">
+            <circle cx="12" cy="12" r="9.5" />
+            <path d="M12 11v5m0-9v.2" /></svg
+          >Перед вставкой в историю болезни сверьте текст с оригиналами.
+        </p>
+      </section>
+    </main>
+    <dialog id="viewer">
+      <div class="heading">
+        <strong id="pageTitle"></strong><button aria-label="Закрыть" class="close">×</button>
+      </div>
+      <div class="scroll"><img id="original" alt="Исходная страница" /></div>
+      <div class="controls">
+        <button id="zoom" class="secondary">Увеличить</button>
+        <button id="jump" class="primary">К тексту</button>
+      </div>
+    </dialog>
+    <dialog id="about">
+      <div class="heading">
+        <strong>Обработка на устройстве</strong><button aria-label="Закрыть" class="close">×</button>
+      </div>
+      <p>
+        Фото, PDF и текст остаются в этой вкладке. Сайт загружает только программы, шрифт и языковые
+        модели. Чтобы удалить документы и результат, нажмите «Очистить» или закройте вкладку.
+      </p>
+      <p>
+        Перед копированием или передачей проверьте числа, даты, единицы и отсутствие личных данных.
+        Распознавание и удаление персональных данных могут ошибаться.
+      </p>
+    </dialog>
+  </body>
+</html>
