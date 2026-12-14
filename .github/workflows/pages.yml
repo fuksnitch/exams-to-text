@@ -6,19 +6,14 @@ on:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 concurrency:
   group: pages
   cancel-in-progress: false
 
 jobs:
-  publish:
+  build:
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.publish.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -29,8 +24,22 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npm test
       - run: npm run build
-      - uses: actions/upload-pages-artifact@v3
+      # Pages publishes the verified gh-pages branch. Keep workflow deployment manual.
+      - if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-pages-artifact@v3
         with:
           path: dist
+  publish:
+    if: github.event_name == 'workflow_dispatch'
+    permissions:
+      pages: write
+      id-token: write
+      contents: read
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.publish.outputs.page_url }}
+    steps:
       - id: publish
         uses: actions/deploy-pages@v4

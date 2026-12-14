@@ -10,6 +10,7 @@ const url = process.argv[2] || 'http://localhost:3000/'
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM || '/usr/bin/chromium' })
 try {
   execFileSync('python', ['tests/fixtures.py', dir])
+  execFileSync('python', ['tests/table.py', dir])
   const page = await browser.newPage({
     viewport: { width: 390, height: 844 },
     permissions: ['clipboard-read', 'clipboard-write'],
@@ -51,7 +52,6 @@ try {
     'Лабораторные исследования',
     '13.03.2026',
     '5,4',
-    '3,9-5,8',
     '<0,5',
     '>120,7',
     'отрицательно',
@@ -65,7 +65,6 @@ try {
     '15.03.2026',
     'не подтвержден',
     'повторном осмотре',
-    '[неразборчиво]',
     '10.03.2026',
     '11.03.2026',
     '135',
@@ -74,14 +73,15 @@ try {
   ])
     assert(text.includes(s), s)
   for (const s of ['<0,5', '>120,7']) assert.equal(text.split(s).length - 1, 2)
-  assert(!/Тестов|Макетович|Паспорт|1990|000000/.test(text))
+  assert(!/Тестов|Макетович|Паспорт|1990|000000|3,9-5,8|неразборчиво|Калий/.test(text))
+  assert.match(await page.locator('#alerts').innerText(), /Сверить: Калий/)
   for (const name of ['error.pdf', 'error.png', 'error.heic', 'JPEG'])
     assert((await page.locator('#alerts').innerText()).includes(name))
   await page.getByRole('button', { name: /Сверить стр. 1 · lab.pdf/ }).click()
   await page.locator('#original').evaluate((img) => img.decode())
   await page.locator('#jump').click()
-  await page.keyboard.insertText('4,3')
-  const corrected = text.replace('[неразборчиво]', '4,3')
+  const corrected = text.replace('отрицательно.', 'отрицательно, Калий: 4,3 ммоль/л.')
+  await result.fill(corrected)
   assert.equal(await result.inputValue(), corrected)
   await page.locator('#copy').click()
   assert.equal(await page.evaluate(() => navigator.clipboard.readText()), corrected)
@@ -112,6 +112,24 @@ try {
   await clear()
   await load('lab.pdf')
   assert(!(await result.inputValue()).includes('Гемоглобин'))
+  await clear()
+  const angled = await load('angled.jpg')
+  assert(angled.includes('07.04.2025: Гемоглобин: 146 г/л, Эритроциты: 4.80 10^12/л'))
+  assert(angled.includes('Нейтрофилы: 58.10 %'))
+  assert(!/115-155|1970|08.04.2025|09.04.2025|заказ|Клиника|Тестович|образца/.test(angled))
+  await fit()
+  await clear()
+  const cells = await load('cells.jpg')
+  assert(!cells.includes('50-100'))
+  if (!cells.includes('72,0 мкмоль/л')) {
+    assert.equal(cells, '')
+    await page.locator('#alerts button').last().click()
+    await page.locator('#original').evaluate((img) => img.decode())
+    await page.locator('#jump').click()
+  }
+  await clear()
+  assert.equal(await load('tiny.jpg'), '')
+  assert.match(await page.locator('#alerts').innerText(), /ближе/)
   await clear()
   assert(
     requests.every(

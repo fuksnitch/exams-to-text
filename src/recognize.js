@@ -1,8 +1,10 @@
+import { positionedTable } from './lab.js'
+import { readTable } from './table.js'
 import { assemble, unclear } from './assemble.js'
 
 const lib = new URL('./lib/', import.meta.url).href
 
-export function textRows(items) {
+export function textRows(items, positioned = false) {
   // Sort positioned PDF fragments by baseline, then by column.
   const rows = []
   for (const item of items.filter((i) => i.str?.trim()).sort((a, b) => b.transform[5] - a.transform[5])) {
@@ -20,7 +22,14 @@ export function textRows(items) {
       text += item.str
       end = x + item.width
     }
-    return { text: text.trim() }
+    const row = { text: text.trim() }
+    if (positioned)
+      row.words = parts.map((part) => ({
+        text: part.str.trim(),
+        confidence: 100,
+        bbox: { x0: part.transform[4], x1: part.transform[4] + part.width },
+      }))
+    return row
   })
 }
 
@@ -39,7 +48,11 @@ export function ocrRows(blocks) {
           .join(' ')
           .replace(/(?:\[неразборчиво\]\s*){2,}/g, unclear + ' ')
           .trim()
-        result.push({ raw, text: text || unclear })
+        result.push({
+          raw,
+          text: text || unclear,
+          words: line.words.map(({ text, confidence, bbox }) => ({ text, confidence, bbox })),
+        })
       }
   return result
 }
@@ -53,7 +66,7 @@ function createOCR(signal, progress) {
   }
   signal.addEventListener('abort', stop)
   return {
-    async read(canvas) {
+    async read(canvas, options = { rotateAuto: true }) {
       signal.throwIfAborted()
       const error = new Promise((_, reject) => {
         rejectJob = reject
@@ -81,10 +94,7 @@ function createOCR(signal, progress) {
             error,
           ])
         }
-        const { data } = await Promise.race([
-          worker.recognize(canvas, { rotateAuto: true }, { blocks: true }),
-          error,
-        ])
+        const { data } = await Promise.race([worker.recognize(canvas, options, { blocks: true }), error])
         return ocrRows(data.blocks)
       } finally {
         clearTimeout(timeout)
@@ -135,7 +145,7 @@ async function pdfPage(page, canvas) {
   canvas.width = Math.ceil(viewport.width)
   canvas.height = Math.ceil(viewport.height)
   const content = await page.getTextContent().catch(() => ({ items: [] }))
-  const lines = textRows(content.items)
+  const lines = textRows(content.items, true)
   await page.render({ canvasContext: canvas.getContext('2d'), viewport }).promise
   // A page number or a scanner watermark alone isn't a usable text layer.
   return lines.some(
@@ -167,7 +177,11 @@ export async function recognize(
   const documents = []
   let current
   const report = (stage, fraction = 0) => onProgress({ ...current, stage, fraction })
-  const ocr = createOCR(signal, (fraction) => report('Распознавание', fraction))
+  let pass = 0
+  const ocr = createOCR(signal, (fraction) => {
+    const progress = pass ? Math.min(0.97, (pass - 1 + fraction) / 10) : fraction
+    report('Распознавание', progress)
+  })
   const canvas = document.createElement('canvas')
   try {
     for (const file of files) {
@@ -204,10 +218,35 @@ export async function recognize(
             const source = lines.length ? 'PDF' : 'OCR'
             const ref = { number, source, preview: await preview(canvas), lines }
             doc.pages.push(ref)
-            if (!lines.length) {
+            if (lines.length) ref.table = positionedTable(lines)
+            else {
               report('Распознавание')
-              ref.lines = await ocr.read(canvas)
-              if (!ref.lines.length) doc.warnings.push({ file, number, message: 'Текст не найден.' })
+              pass = 0
+              const table = await readTable(canvas, (image, options = {}) => {
+                pass++
+                return ocr.read(image, options)
+              })
+              if (table) {
+                ref.lines = table.above
+                ref.table = { entries: table.entries, reviews: table.reviews }
+              } else {
+                pass = 0
+                ref.lines = await ocr.read(canvas)
+                const words = ref.lines.flatMap((line) => line.words)
+                const readable = words.filter(
+                  (word) => word.confidence >= 72 && /[а-яёa-z]{3}/i.test(word.text),
+                )
+                ref.table = positionedTable(ref.lines)
+                if (
+                  !ref.table &&
+                  !ref.lines.some((line) =>
+                    /заключен|консультац|кардиолог|ЭКГ|УЗИ|томограф|рентген/i.test(line.text),
+                  ) &&
+                  (!readable.length || (words.length >= 6 && readable.length < words.length * 0.08))
+                ) {
+                  ref.table = { entries: [], reviews: [] }
+                }
+              }
             }
           } catch (e) {
             signal.throwIfAborted()

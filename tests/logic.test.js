@@ -15,11 +15,14 @@ function doc(...texts) {
   }
 }
 
-test('Separate dates, reference intervals, comparators and qualitative results', () => {
+test('Preserve dates and values, drop reference intervals', () => {
   const a = '12.05.2026\nОбщий анализ крови\nГемоглобин 131 г/л (120-140)'
   const b = '13.05.2026\nГемоглобин 132 г/л\nСРБ <0,3 мг/л\nТТГ >4.8\nПЦР отрицательно'
   const { blocks } = assemble([doc(a + '\n' + b)])
-  assert.ok(blocks[0].endsWith(a + '\n\n' + b))
+  assert.equal(
+    blocks[0],
+    'Лабораторные исследования\n\n12.05.2026: Гемоглобин: 131 г/л.\n\n13.05.2026: Гемоглобин: 132 г/л, СРБ: <0,3 мг/л, ТТГ: >4.8, ПЦР: отрицательно.',
+  )
   assert.deepEqual(blocks.slice(1), ['', ''])
 })
 
@@ -29,7 +32,7 @@ test('Separate reports and keep caveats on a single page', () => {
       'Глюкоза 4,7 ммоль/л\nЭКГ 22.02.2026\nЧСС 73\nЗаключение: синусовый ритм.\nКонсультация невролога\nНе исключено при нагрузке. Рекомендована ЭКГ.',
     ),
   ])
-  assert.match(blocks[0], /Глюкоза 4,7/)
+  assert.match(blocks[0], /Глюкоза: 4,7/)
   assert.match(blocks[1], /ЭКГ 22.02.2026\nЧСС 73\nЗаключение: синусовый ритм\./)
   assert.match(blocks[2], /невролога\nНе исключено при нагрузке. Рекомендована ЭКГ./)
 })
@@ -95,14 +98,14 @@ test('PDF glyphs and columns sorted by coordinates', () => {
 
 test('Preserve date and caveats in specialist report', () => {
   const { blocks } = assemble([
-    doc('Врач-кардиолог Тестов А. А. 14.06.2026\nКартина не типична. Пациент не исключает повторение.')
+    doc('Врач-кардиолог Тестов А. А. 14.06.2026\nКартина не типична. Пациент не исключает повторение.'),
   ])
   assert.match(blocks[2], /кардиолог\n14.06.2026\nКартина не типична. Пациент не исключает повторение./)
   assert.doesNotMatch(blocks[2], /Тестов/)
 })
 
 test('Duplicate uncertain fragments point to separate pages', () => {
-  const { pages, text } = assemble([doc('Глюкоза ???', 'Глюкоза ???')])
+  const { pages, text } = assemble([doc('УЗИ ???', 'УЗИ ???')])
   assert.equal(pages[0].markers[0], text.indexOf(unclear))
   assert.equal(pages[1].markers[0], text.lastIndexOf(unclear))
   assert.notEqual(pages[0].markers[0], pages[1].markers[0])
